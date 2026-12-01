@@ -73,7 +73,7 @@ $script:LogPath      = Join-Path $script:DataDir "$($script:AppName).log"
 if (-not (Test-Path -LiteralPath $script:DataDir)) { New-Item -ItemType Directory -Path $script:DataDir -Force | Out-Null }
 
 
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, Microsoft.VisualBasic
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, Microsoft.VisualBasic, System.IO.Compression, System.IO.Compression.FileSystem
 
 # ---------------------------------------------------------------------------
 #  Small helpers
@@ -566,7 +566,8 @@ Check now looks every installer up on winget (a few at a time; a bar shows how f
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
 DOWNLOADING
-Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it, and choose whether the old installer goes to the Recycle Bin. Homepage opens the program's website.
+Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it, and choose whether the old installer goes to the Recycle Bin.
+Files kept beside the installer with the same program and version in their names (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) are given the new version too, and so are the files inside a zip whose names have the version; only names change, never what's in them. The box lists them first, and you can untick it. Homepage opens the program's website.
 
 SHOWING
 Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
@@ -1097,8 +1098,10 @@ function Update-Download {
     }
     Write-AppLog "Downloaded $($got.Name -join ', ') for $($j.Item.WingetId)"
     $old = $j.Item
-    $answer = Show-SaveAs $old $got[0] (Get-NewName $old $got[0] $j.Item.Newest) $j.Item.Newest
+    $companions = @(Get-Companions $old $j.Item.Newest)
+    $answer = Show-SaveAs $old $got[0] (Get-NewName $old $got[0] $j.Item.Newest) $j.Item.Newest $companions
     $newName = $answer.Name
+    if ($answer.Companions) { Rename-Companions $companions }
     if ($answer.Recycle) {
         try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
     }
@@ -1128,7 +1131,7 @@ function Update-Download {
     }
 }
 
-function Show-SaveAs([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Suggested, [string]$Version) {
+function Show-SaveAs([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Suggested, [string]$Version, $Companions) {
     <# After a download: the new installer's name (worked out from the old one, and yours to change) and whether
        the old one goes to the Recycle Bin. #>
     $x = @"
@@ -1149,6 +1152,10 @@ STYLES
     </DockPanel>
     <TextBlock x:Name="SErr" Foreground="{Bad}" TextWrapping="Wrap" Margin="0,6,0,0"/>
     <CheckBox x:Name="SRecycle" Content="Send the old installer to the Recycle Bin" IsChecked="True" Margin="0,12,0,0"/>
+    <StackPanel x:Name="SCompPanel" Visibility="Collapsed">
+      <CheckBox x:Name="SComp" Content="Give the files kept with it (licence codes and so on) the new version too" IsChecked="True" Margin="0,12,0,0"/>
+      <TextBlock x:Name="SCompList" FontFamily="Consolas" FontSize="12.5" Foreground="{Soft}" TextWrapping="Wrap" LineHeight="19" Margin="28,6,0,0"/>
+    </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
       <Button x:Name="SOk" Content="Save" Style="{StaticResource Accent}" MinWidth="96" IsDefault="True" Margin="0"/>
     </StackPanel>
@@ -1161,19 +1168,86 @@ STYLES
     $w.FindName('SOld').Text = $Old.FileName
     $box = $w.FindName('SName'); $err = $w.FindName('SErr'); $rec = $w.FindName('SRecycle')
     $box.Text = $Suggested
+    if (@($Companions).Count) {
+        $w.FindName('SCompPanel').Visibility = 'Visible'
+        $w.FindName('SCompList').Text = (@($Companions | ForEach-Object { "$($_.Name)`n   -> $($_.NewName)$(if ($_.Inside.Count) { "`n   and inside it: $($_.Inside -join ', ')" })" }) -join "`n")
+    }
     $w.FindName('SReset').Add_Click({ $box.Text = $New.Name })
-    $script:SaveAsAnswer = [pscustomobject]@{ Name = $Suggested; Recycle = $false }
+    $script:SaveAsAnswer = [pscustomobject]@{ Name = $Suggested; Recycle = $false; Companions = $false }
     $w.FindName('SOk').Add_Click({
         $n = $box.Text.Trim()
         if (-not $n) { $err.Text = 'Type a name.'; return }
         if ($n.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { $err.Text = 'A file name can''t have \ / : * ? " < > | in it.'; return }
         if ([IO.Path]::GetExtension($n) -ne $New.Extension) { $n += $New.Extension }
-        $script:SaveAsAnswer = [pscustomobject]@{ Name = $n; Recycle = [bool]$rec.IsChecked }
+        $script:SaveAsAnswer = [pscustomobject]@{ Name = $n; Recycle = [bool]$rec.IsChecked; Companions = [bool]$w.FindName('SComp').IsChecked -and @($Companions).Count }
         $w.Close()
     })
     $w.Add_ContentRendered({ $box.Focus() | Out-Null; $box.Select(0, [IO.Path]::GetFileNameWithoutExtension($box.Text).Length) })
     [void]$w.ShowDialog()
     return $script:SaveAsAnswer
+}
+
+function Get-VersionText([IvcCore.Installer]$Old, [string]$Version) {
+    <# The version as it's written in the old name ("5.2.4.32425") and the new one written the same way ("_" kept). #>
+    if ($Old.VersionFrom -ne 'its name' -or -not $Old.Version) { return $null }
+    $base = [IO.Path]::GetFileNameWithoutExtension($Old.FileName)
+    $m = [regex]::Match($base, '(?i)(?<![\d.])v?(\d+(?:[._]\d+){1,3})(?![\d])')
+    if (-not $m.Success) { return $null }
+    $raw = $m.Groups[1].Value
+    $sep = if ($raw.Contains('_')) { '_' } else { '.' }
+    return [pscustomobject]@{ Old = $raw; New = $Version.Replace('.', $sep); Before = $base.Substring(0, $m.Groups[1].Index).Trim(' ', '-', '_', '.') }
+}
+
+function Get-Companions([IvcCore.Installer]$Old, [string]$Version) {
+    <# Files kept beside the installer with the same program and version in their names, such as
+       "Beyond Compare 5.2.4.32425 Code (Official).zip" next to "Beyond Compare 5.2.4.32425 x64.exe". #>
+    $v = Get-VersionText $Old $Version
+    if (-not $v -or -not $v.Before) { return @() }
+    $kinds = '.zip', '.txt', '.rar', '.7z', '.key', '.lic', '.reg', '.url', '.pdf', '.nfo'
+    $out = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $Old.Folder -File -ErrorAction SilentlyContinue)) {
+        if ($f.FullName -eq $Old.Path -or $kinds -notcontains $f.Extension.ToLowerInvariant()) { continue }
+        if (-not $f.Name.StartsWith($v.Before, [StringComparison]::OrdinalIgnoreCase) -or $f.Name.IndexOf($v.Old) -lt 0) { continue }
+        $inside = @()
+        if ($f.Extension -ieq '.zip') {
+            # Only the names inside are looked at (never what the files say).
+            try {
+                $z = [IO.Compression.ZipFile]::OpenRead($f.FullName)
+                try { $inside = @($z.Entries | Where-Object { $_.Name.IndexOf($v.Old) -ge 0 } | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+            } catch { Write-AppLog "Couldn't look inside $($f.Name): $($_.Exception.Message)" }
+        }
+        $out += [pscustomobject]@{ Path = $f.FullName; Name = $f.Name; NewName = $f.Name.Replace($v.Old, $v.New); Inside = $inside; OldVer = $v.Old; NewVer = $v.New }
+    }
+    return $out
+}
+
+function Rename-Companions($Companions) {
+    <# Renames each file (and, in a zip, the files inside whose names have the version), keeping what they hold. #>
+    foreach ($c in @($Companions)) {
+        try {
+            if ($c.Inside.Count) {
+                $z = [IO.Compression.ZipFile]::Open($c.Path, 'Update')
+                try {
+                    foreach ($e in @($z.Entries | Where-Object { $_.Name.IndexOf($c.OldVer) -ge 0 })) {
+                        $n = $z.CreateEntry($e.FullName.Substring(0, $e.FullName.Length - $e.Name.Length) + $e.Name.Replace($c.OldVer, $c.NewVer))
+                        $n.LastWriteTime = $e.LastWriteTime
+                        $src = $e.Open(); $dst = $n.Open()
+                        try { $src.CopyTo($dst) } finally { $src.Dispose(); $dst.Dispose() }
+                        $e.Delete()
+                    }
+                } finally { $z.Dispose() }
+            }
+            $target = Join-Path (Split-Path -Parent $c.Path) $c.NewName
+            if ($target -ne $c.Path) {
+                if (Test-Path -LiteralPath $target) { Write-AppLog "Not renamed (name taken): $($c.Name)"; continue }
+                Move-Item -LiteralPath $c.Path -Destination $target -ErrorAction Stop
+            }
+            Write-AppLog "Renamed $($c.Name) to $($c.NewName)$(if ($c.Inside.Count) { ' (and inside it)' })"
+        } catch {
+            Write-AppLog "Couldn't rename $($c.Name): $($_.Exception.Message)"
+            [void](Show-AppMessage "$($c.Name) couldn't be renamed:`n`n$($_.Exception.Message)")
+        }
+    }
 }
 
 function Get-NewName([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Version) {
