@@ -1220,6 +1220,7 @@ STYLES
               <ComboBoxItem Content="All"/><ComboBoxItem Content="Out of date"/><ComboBoxItem Content="Up to date"/><ComboBoxItem Content="Not found"/>
             </ComboBox>
           </StackPanel>
+          <Button x:Name="BtnClearFind" DockPanel.Dock="Right" Content="Clear" Style="{StaticResource Small}" Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False" ToolTip="Empty the find box"/>
           <Grid>
             <TextBox x:Name="TxtFind" Height="32" ToolTip="Show only installers with these words"/>
             <StackPanel x:Name="TxtFindHint" Orientation="Horizontal" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -1325,7 +1326,7 @@ try {
     if ($icon) { $window.Icon = $icon }
     $ui = @{}
     foreach ($n in 'ImgLogo', 'TxtSummary', 'BtnRescan', 'BtnCheck', 'BtnLook', 'BtnHelp', 'BtnAbout', 'TxtStatus', 'BtnAddFolder', 'BtnRemoveFolder', 'TxtNoFolders', 'LstFolders',
-                   'CmbShow', 'TxtFind', 'TxtFindHint', 'WorkPanel', 'BtnStopWork', 'WorkLabel', 'WorkBar', 'TxtNoItems', 'LstItems',
+                   'CmbShow', 'TxtFind', 'BtnClearFind', 'TxtFindHint', 'WorkPanel', 'BtnStopWork', 'WorkLabel', 'WorkBar', 'TxtNoItems', 'LstItems',
                    'TxtPick', 'DetailPanel', 'TxtFacts', 'TxtWinget', 'BtnDownload', 'BtnHomepage', 'BtnShowFile', 'BtnMatch', 'BtnCheckOne') { $ui[$n] = $window.FindName($n) }
     $script:UI = $ui
     $ui.ImgLogo.Source = Get-AssetImage 'Installer-Version-Checker.png'
@@ -1372,7 +1373,8 @@ try {
     $ui.BtnStopWork.Add_Click({
         if ($script:ReadJob) { $script:ReadJob.Sync.Stop = $true; $ui.WorkLabel.Text = 'Stopping...' }
         if ($script:CheckJob) { $script:CheckJob.Stopped = $true; $ui.WorkLabel.Text = 'Stopping...' } })
-    $ui.TxtFind.Add_TextChanged({ $ui.TxtFindHint.Visibility = if ($ui.TxtFind.Text) { 'Collapsed' } else { 'Visible' }; [Windows.Data.CollectionViewSource]::GetDefaultView($script:Items).Refresh() })
+    $ui.BtnClearFind.Add_Click({ $ui.TxtFind.Text = ''; $ui.TxtFind.Focus() | Out-Null })
+    $ui.TxtFind.Add_TextChanged({ $ui.BtnClearFind.IsEnabled = [bool]$ui.TxtFind.Text; $ui.TxtFindHint.Visibility = if ($ui.TxtFind.Text) { 'Collapsed' } else { 'Visible' }; [Windows.Data.CollectionViewSource]::GetDefaultView($script:Items).Refresh() })
     $ui.CmbShow.Add_SelectionChanged({ if ($script:UI) { [Windows.Data.CollectionViewSource]::GetDefaultView($script:Items).Refresh() } })
     $ui.LstItems.Add_SelectionChanged({ Invoke-Safely { Show-Detail } })
     $ui.BtnDownload.Add_Click({ Invoke-Safely { Start-Download } })
