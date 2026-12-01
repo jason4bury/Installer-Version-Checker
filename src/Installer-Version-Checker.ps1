@@ -552,7 +552,7 @@ WHAT IT DOES
 Installer Version Checker looks at the installers you keep (for setting up a PC again, say) and tells you which are out of date. It works out each one's program and version, looks the program up on winget (Windows' own list of programs and their newest versions), and can download the newest installer into the same folder for you.
 
 FOLDERS
-Add folder... adds a folder of installers (folders inside it are looked through too); Remove folder takes it off the list (the files aren't touched). Found: .exe, .msi and .msix files.
+Add folder... adds a folder of installers (folders inside it are looked through too); Remove folder takes it off the list (the files aren't touched). Reading a big folder or a NAS can take a while: a panel shows how many installers it has found so far, and Stop ends it. Found: .exe, .msi and .msix files.
 
 PROGRAM AND VERSION
 The version comes from the installer's name (such as "Notepad++ 8.5.0 Installer.exe" or "Git-2.40.0-64-bit.exe") or, when the name hasn't one, from the file's own details. The program's name comes from the file's details or its name.
@@ -712,22 +712,68 @@ function Compare-Version([string]$A, [string]$B) {
 
 function Get-Folders { return @($script:Settings.Folders | Where-Object { $_ }) }
 
-function Read-Installers {
+function Read-Installers([scriptblock]$Then) {
+    <# Reads the folders in the background (a big folder or a NAS can take a while), with a progress panel;
+       $Then runs once the list is ready. #>
     $ui = $script:UI
     Show-Folders
-    $script:Items.Clear()
-    foreach ($f in Get-Folders) {
-        if (-not (Test-Path -LiteralPath $f)) { continue }
-        foreach ($file in @(Get-ChildItem -LiteralPath $f -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $script:Extensions -contains $_.Extension.ToLowerInvariant() })) {
-            $info = Get-InstallerInfo $file
-            $it = New-Object IvcCore.Installer
-            $it.Path = $file.FullName; $it.Size = $file.Length; $it.Modified = $file.LastWriteTime
-            $it.Product = $info.Product; $it.Version = $info.Version; $it.VersionFrom = $info.From
-            Set-FromMatch $it
-            $script:Items.Add($it)
+    if ($script:ReadJob) { return }
+    $folders = @(Get-Folders)
+    $sync = [hashtable]::Synchronized(@{ Found = 0; Current = ''; Stop = $false })
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript("function Get-InstallerInfo { ${function:Get-InstallerInfo} }").AddScript({
+        param($Folders, $Exts, $Sync)
+        foreach ($f in $Folders) {
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            $Sync.Current = $f
+            foreach ($file in (Get-ChildItem -LiteralPath $f -Recurse -File -ErrorAction SilentlyContinue)) {
+                if ($Sync.Stop) { return }
+                if ($Exts -notcontains $file.Extension.ToLowerInvariant()) { continue }
+                $Sync.Current = $file.Name
+                $info = Get-InstallerInfo $file
+                $Sync.Found++
+                [pscustomobject]@{ Path = $file.FullName; Size = $file.Length; Modified = $file.LastWriteTime; Product = $info.Product; Version = $info.Version; From = $info.From }
+            }
         }
+    }).AddArgument($folders).AddArgument([string[]]$script:Extensions).AddArgument($sync)
+    $script:ReadJob = @{ PS = $ps; Async = $ps.BeginInvoke(); Sync = $sync; Then = $Then }
+    if (-not $script:CheckJob -and -not $script:DownloadJob) {
+        $ui.WorkPanel.Visibility = 'Visible'; $ui.WorkBar.IsIndeterminate = $true
+        $ui.WorkLabel.Text = "Reading $($folders.Count) folder$(if ($folders.Count -ne 1) { 's' })..."
+    }
+    $ui.BtnCheck.IsEnabled = $false; $ui.BtnRescan.IsEnabled = $false
+    Set-Status 'Reading the folders: looking for installers and their versions...'
+    $script:ReadTimer.Start()
+}
+
+function Update-Read {
+    $j = $script:ReadJob
+    if (-not $j) { return }
+    $ui = $script:UI
+    if (-not $j.Async.IsCompleted) {
+        $ui.WorkLabel.Text = "Reading the folders: $($j.Sync.Found) installer$(if ($j.Sync.Found -ne 1) { 's' }) found  ·  $($j.Sync.Current)"
+        return
+    }
+    $script:ReadTimer.Stop()
+    $script:ReadJob = $null
+    $found = @()
+    try { $found = @($j.PS.EndInvoke($j.Async)) } catch { Write-AppLog "Reading folders: $($_.Exception.Message)" } finally { $j.PS.Dispose() }
+    $ui.WorkPanel.Visibility = 'Collapsed'; $ui.WorkBar.IsIndeterminate = $false
+    $ui.BtnCheck.IsEnabled = $true; $ui.BtnRescan.IsEnabled = $true
+    $keep = $ui.LstItems.SelectedItem
+    $script:Items.Clear()
+    foreach ($f in $found) {
+        if (-not $f.Path) { continue }
+        $it = New-Object IvcCore.Installer
+        $it.Path = $f.Path; $it.Size = $f.Size; $it.Modified = $f.Modified
+        $it.Product = $f.Product; $it.Version = $f.Version; $it.VersionFrom = $f.From
+        Set-FromMatch $it
+        $script:Items.Add($it)
     }
     Show-Items
+    if ($keep) { $again = @($script:Items | Where-Object { $_.Path -eq $keep.Path })[0]; if ($again) { $ui.LstItems.SelectedItem = $again } }
+    Set-Status "Found $($script:Items.Count) installer$(if ($script:Items.Count -ne 1) { 's' })."
+    if ($j.Then) { & $j.Then }
 }
 
 function Set-FromMatch([IvcCore.Installer]$It) {
@@ -769,8 +815,7 @@ function Add-Folder {
     if (@(Get-Folders) -contains $f) { Set-Status 'That folder is on the list already.'; return }
     $script:Settings.Folders = @(Get-Folders) + $f
     Save-AppSetting
-    Read-Installers
-    if (@($script:Items | Where-Object { $_.Version -and -not $_.CheckedOn }).Count) { Start-Check }
+    Read-Installers { if (@($script:Items | Where-Object { $_.Version -and -not $_.CheckedOn }).Count) { Start-Check } }
 }
 
 function Remove-Folder {
@@ -1055,16 +1100,19 @@ function Update-Download {
     if (Show-AppMessage "Downloaded:`n$($got.Name -join "`n")`n`nSend the old installer ($($old.FileName)) to the Recycle Bin?" 'Download newest' 'Recycle the old one' 'Keep both') {
         try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
     }
-    # The new file's version comes from winget, so it's matched straight away.
-    Read-Installers
-    $n = @($script:Items | Where-Object { $got.FullName -contains $_.Path })[0]
-    if ($n) {
-        $key = Get-Key $n.Product
-        if (-not $script:WingetMatches[$key] -or -not $script:WingetMatches[$key].Id) { $script:WingetMatches[$key] = $script:WingetMatches[(Get-Key $old.Product)]; Save-Matches; Set-FromMatch $n }
-        $script:UI.LstItems.SelectedItem = $n
+    # The new file's version comes from winget, so it's matched straight away (once the folders are read again).
+    $script:AfterDownload = @{ Got = @($got | ForEach-Object { $_.FullName }); OldKey = (Get-Key $old.Product); Name = $got[0].Name }
+    Read-Installers {
+        $a = $script:AfterDownload; $script:AfterDownload = $null
+        $n = @($script:Items | Where-Object { $a.Got -contains $_.Path })[0]
+        if ($n) {
+            $key = Get-Key $n.Product
+            if (-not $script:WingetMatches[$key] -or -not $script:WingetMatches[$key].Id) { $script:WingetMatches[$key] = $script:WingetMatches[$a.OldKey]; Save-Matches; Set-FromMatch $n }
+            $script:UI.LstItems.SelectedItem = $n
+        }
+        Show-Items
+        Set-Status "Downloaded $($a.Name)." 'Good'
     }
-    Show-Items
-    Set-Status "Downloaded $($got[0].Name)." 'Good'
 }
 
 function Open-Homepage {
@@ -1284,6 +1332,8 @@ try {
 
     $script:CheckTimer = New-Object Windows.Threading.DispatcherTimer
     $script:CheckTimer.Interval = [TimeSpan]::FromMilliseconds(300); $script:CheckTimer.Add_Tick({ Invoke-Safely { Update-Check } })
+    $script:ReadTimer = New-Object Windows.Threading.DispatcherTimer
+    $script:ReadTimer.Interval = [TimeSpan]::FromMilliseconds(200); $script:ReadTimer.Add_Tick({ Invoke-Safely { Update-Read } })
     $script:DownloadTimer = New-Object Windows.Threading.DispatcherTimer
     $script:DownloadTimer.Interval = [TimeSpan]::FromMilliseconds(500); $script:DownloadTimer.Add_Tick({ Invoke-Safely { Update-Download } })
 
@@ -1317,9 +1367,11 @@ try {
     $ui.BtnAddFolder.Add_Click({ Invoke-Safely { Add-Folder } })
     $ui.BtnRemoveFolder.Add_Click({ Invoke-Safely { Remove-Folder } })
     $ui.LstFolders.Add_SelectionChanged({ $ui.BtnRemoveFolder.IsEnabled = [bool]$ui.LstFolders.SelectedItem })
-    $ui.BtnRescan.Add_Click({ Invoke-Safely { Read-Installers; Set-Status 'Folders read again.' } })
+    $ui.BtnRescan.Add_Click({ Invoke-Safely { Read-Installers } })
     $ui.BtnCheck.Add_Click({ Invoke-Safely { Start-Check } })
-    $ui.BtnStopWork.Add_Click({ if ($script:CheckJob) { $script:CheckJob.Stopped = $true; $ui.WorkLabel.Text = 'Stopping...' } })
+    $ui.BtnStopWork.Add_Click({
+        if ($script:ReadJob) { $script:ReadJob.Sync.Stop = $true; $ui.WorkLabel.Text = 'Stopping...' }
+        if ($script:CheckJob) { $script:CheckJob.Stopped = $true; $ui.WorkLabel.Text = 'Stopping...' } })
     $ui.TxtFind.Add_TextChanged({ $ui.TxtFindHint.Visibility = if ($ui.TxtFind.Text) { 'Collapsed' } else { 'Visible' }; [Windows.Data.CollectionViewSource]::GetDefaultView($script:Items).Refresh() })
     $ui.CmbShow.Add_SelectionChanged({ if ($script:UI) { [Windows.Data.CollectionViewSource]::GetDefaultView($script:Items).Refresh() } })
     $ui.LstItems.Add_SelectionChanged({ Invoke-Safely { Show-Detail } })
@@ -1332,10 +1384,13 @@ try {
     $window.Add_ContentRendered({
         Invoke-Safely {
             Read-Matches
-            Read-Installers
-            if (-not (Get-Folders)) { Set-Status 'Add a folder of installers to start (Add folder...).' }
-            elseif (@($script:Items | Where-Object { $_.Version -and -not $_.CheckedOn -and $_.State -ne 'Skipped' }).Count) { Start-Check }
-            else { Set-Status 'These are the answers from the last check. Check now asks winget again.' }
+            if (-not (Get-Folders)) { Show-Folders; Show-Items; Set-Status 'Add a folder of installers to start (Add folder...).' }
+            else {
+                Read-Installers {
+                    if (@($script:Items | Where-Object { $_.Version -and -not $_.CheckedOn -and $_.State -ne 'Skipped' }).Count) { Start-Check }
+                    else { Set-Status 'These are the answers from the last check. Check now asks winget again.' }
+                }
+            }
         }
     })
     $window.Add_Closing({ param($s, $e)
