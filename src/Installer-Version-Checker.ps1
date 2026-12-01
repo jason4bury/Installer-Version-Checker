@@ -1098,9 +1098,8 @@ function Update-Download {
     Write-AppLog "Downloaded $($got.Name -join ', ') for $($j.Item.WingetId)"
     $old = $j.Item
     $newName = Get-NewName $old $got[0] $j.Item.Newest
-    $recycled = $false
     if (Show-AppMessage "Downloaded the newest $($old.WingetName) ($($j.Item.Newest)). It's named like your old one:`n$newName`n`nSend the old installer ($($old.FileName)) to the Recycle Bin?" 'Download newest' 'Recycle the old one' 'Keep both') {
-        try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin'); $recycled = $true } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
+        try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
     }
     # Named the way you name them: the old name with the new version in it.
     $target = Join-Path $j.Dir $newName
