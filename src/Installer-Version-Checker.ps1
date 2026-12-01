@@ -567,7 +567,7 @@ The first match for each program is a best guess from its name; check the winget
 
 DOWNLOADING
 Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it, and choose whether the old installer goes to the Recycle Bin.
-Files kept beside the installer with the same program and version in their names (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) are given the new version too, and so are the files inside a zip whose names have the version; only names change, never what's in them. The box lists them first, and you can untick it. Homepage opens the program's website.
+Files kept beside the installer (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) can be given the new version too, and so can the file inside a zip that's named like the zip or has the version in its name; only names change, never what's in them. The box lists them: the ones with the same program and version in their names are ticked; others that look like they belong (the same first word, or the version) are listed unticked. Tick or untick any, change any new name, and Add a file... adds one it missed. Homepage opens the program's website.
 
 SHOWING
 Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
@@ -645,6 +645,21 @@ public class Installer : INotifyPropertyChanged {
     public string StateText { get { return stateText ?? ""; } set { stateText = value; Raise("StateText"); } }
     public object StateBrush { get { return stateBrush; } set { stateBrush = value; Raise("StateBrush"); } }
     public string CheckedOn { get { return checkedOn ?? ""; } set { checkedOn = value; Raise("CheckedOn"); } }
+}
+
+/// <summary>A file kept with an installer (a licence-code zip, say): whether to rename it, and to what.</summary>
+public class Companion : INotifyPropertyChanged {
+    public event PropertyChangedEventHandler PropertyChanged;
+    void Raise(string n) { PropertyChangedEventHandler h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(n)); }
+    bool use; string newName;
+    public bool Use { get { return use; } set { use = value; Raise("Use"); } }
+    public string Path { get; set; }
+    public string Name { get { return System.IO.Path.GetFileName(Path); } }
+    public string NewName { get { return newName ?? ""; } set { newName = value; Raise("NewName"); } }
+    public string[] Inside { get; set; }
+    public string InsideText { get { return Inside != null && Inside.Length > 0 ? "and inside it: " + string.Join(", ", Inside) : ""; } }
+    public string OldVer { get; set; }
+    public string NewVer { get; set; }
 }
 }
 '@
@@ -1098,7 +1113,7 @@ function Update-Download {
     }
     Write-AppLog "Downloaded $($got.Name -join ', ') for $($j.Item.WingetId)"
     $old = $j.Item
-    $companions = @(Get-Companions $old $j.Item.Newest)
+    $companions = Get-Companions $old $j.Item.Newest
     $answer = Show-SaveAs $old $got[0] (Get-NewName $old $got[0] $j.Item.Newest) $j.Item.Newest $companions
     $newName = $answer.Name
     if ($answer.Companions) { Rename-Companions $companions }
@@ -1152,10 +1167,23 @@ STYLES
     </DockPanel>
     <TextBlock x:Name="SErr" Foreground="{Bad}" TextWrapping="Wrap" Margin="0,6,0,0"/>
     <CheckBox x:Name="SRecycle" Content="Send the old installer to the Recycle Bin" IsChecked="True" Margin="0,12,0,0"/>
-    <StackPanel x:Name="SCompPanel" Visibility="Collapsed">
-      <CheckBox x:Name="SComp" Content="Give the files kept with it (licence codes and so on) the new version too" IsChecked="True" Margin="0,12,0,0"/>
-      <TextBlock x:Name="SCompList" FontFamily="Consolas" FontSize="12.5" Foreground="{Soft}" TextWrapping="Wrap" LineHeight="19" Margin="28,6,0,0"/>
-    </StackPanel>
+    <DockPanel Margin="0,16,0,4">
+      <Button x:Name="SAddComp" DockPanel.Dock="Right" Content="Add a file..." Style="{StaticResource Small}" Margin="8,0,0,0" ToolTip="Another file kept with it (a licence code, say) to rename too"/>
+      <TextBlock Text="Files kept with it (licence codes and so on): ticked ones are renamed too. Change any new name if you like." Foreground="{Soft}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="SNoComp" Text="None found beside it. Add a file... picks one." Foreground="{Soft}" FontSize="12.5" Margin="2,4,0,0"/>
+    <ItemsControl x:Name="SCompList">
+      <ItemsControl.ItemTemplate><DataTemplate>
+        <DockPanel Margin="0,6,0,0">
+          <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Use, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,8,10,0"/>
+          <StackPanel>
+            <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="12.5" Foreground="{Soft}" TextWrapping="Wrap"/>
+            <TextBox Text="{Binding NewName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Height="30" FontFamily="Consolas" FontSize="12.5" Margin="0,3,0,0"/>
+            <TextBlock Text="{Binding InsideText}" Foreground="{Soft}" FontSize="12" TextWrapping="Wrap" Margin="2,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+      </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
       <Button x:Name="SOk" Content="Save" Style="{StaticResource Accent}" MinWidth="96" IsDefault="True" Margin="0"/>
     </StackPanel>
@@ -1168,10 +1196,22 @@ STYLES
     $w.FindName('SOld').Text = $Old.FileName
     $box = $w.FindName('SName'); $err = $w.FindName('SErr'); $rec = $w.FindName('SRecycle')
     $box.Text = $Suggested
-    if (@($Companions).Count) {
-        $w.FindName('SCompPanel').Visibility = 'Visible'
-        $w.FindName('SCompList').Text = (@($Companions | ForEach-Object { "$($_.Name)`n   -> $($_.NewName)$(if ($_.Inside.Count) { "`n   and inside it: $($_.Inside -join ', ')" })" }) -join "`n")
-    }
+    $compList = $w.FindName('SCompList'); $noComp = $w.FindName('SNoComp')
+    $compList.ItemsSource = $Companions
+    $noComp.Visibility = if ($Companions.Count) { 'Collapsed' } else { 'Visible' }
+    $script:SaveAsVer = Get-VersionText $Old $Version
+    $w.FindName('SAddComp').Add_Click({
+        $dlg = New-Object Microsoft.Win32.OpenFileDialog
+        $dlg.Title = 'Another file to rename with the installer'; $dlg.InitialDirectory = $Old.Folder; $dlg.Multiselect = $true
+        if (-not $dlg.ShowDialog($w)) { return }
+        $ov = if ($script:SaveAsVer) { $script:SaveAsVer.Old } else { $Old.Version }
+        $nv = if ($script:SaveAsVer) { $script:SaveAsVer.New } else { $Version }
+        foreach ($f in $dlg.FileNames) {
+            if (@($Companions | Where-Object { $_.Path -eq $f }).Count -or $f -eq $Old.Path) { continue }
+            $c = New-Companion $f $ov $nv; $c.Use = $true; $Companions.Add($c)
+        }
+        $noComp.Visibility = if ($Companions.Count) { 'Collapsed' } else { 'Visible' }
+    })
     $w.FindName('SReset').Add_Click({ $box.Text = $New.Name })
     $script:SaveAsAnswer = [pscustomobject]@{ Name = $Suggested; Recycle = $false; Companions = $false }
     $w.FindName('SOk').Add_Click({
@@ -1179,7 +1219,12 @@ STYLES
         if (-not $n) { $err.Text = 'Type a name.'; return }
         if ($n.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { $err.Text = 'A file name can''t have \ / : * ? " < > | in it.'; return }
         if ([IO.Path]::GetExtension($n) -ne $New.Extension) { $n += $New.Extension }
-        $script:SaveAsAnswer = [pscustomobject]@{ Name = $n; Recycle = [bool]$rec.IsChecked; Companions = [bool]$w.FindName('SComp').IsChecked -and @($Companions).Count }
+        foreach ($c in @($Companions | Where-Object { $_.Use })) {
+            $cn = $c.NewName.Trim()
+            if (-not $cn -or $cn.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { $err.Text = "The new name for $($c.Name) isn't a file name."; return }
+            $c.NewName = $cn
+        }
+        $script:SaveAsAnswer = [pscustomobject]@{ Name = $n; Recycle = [bool]$rec.IsChecked; Companions = [bool]@($Companions | Where-Object { $_.Use }).Count }
         $w.Close()
     })
     $w.Add_ContentRendered({ $box.Focus() | Out-Null; $box.Select(0, [IO.Path]::GetFileNameWithoutExtension($box.Text).Length) })
@@ -1202,34 +1247,67 @@ function Get-Companions([IvcCore.Installer]$Old, [string]$Version) {
     <# Files kept beside the installer with the same program and version in their names, such as
        "Beyond Compare 5.2.4.32425 Code (Official).zip" next to "Beyond Compare 5.2.4.32425 x64.exe". #>
     $v = Get-VersionText $Old $Version
-    if (-not $v -or -not $v.Before) { return @() }
-    $kinds = '.zip', '.txt', '.rar', '.7z', '.key', '.lic', '.reg', '.url', '.pdf', '.nfo'
-    $out = @()
+    $oldVer = if ($v) { $v.Old } else { $Old.Version }
+    $newVer = if ($v) { $v.New } else { $Version }
+    # The program's first word ("Beyond" from "Beyond Compare ..."), to spot its files when they're named differently.
+    $word = @(([IO.Path]::GetFileNameWithoutExtension($Old.FileName) -split '[^A-Za-z0-9+]+') | Where-Object { $_.Length -ge 2 -and $_ -notmatch '^\d' })[0]
+    $before = if ($v) { $v.Before } else { '' }
+    $kinds = '.zip', '.txt', '.rar', '.7z', '.key', '.lic', '.reg', '.url', '.pdf', '.nfo', '.docx', '.rtf'
+    $out = New-Object 'System.Collections.ObjectModel.ObservableCollection[IvcCore.Companion]'
     foreach ($f in @(Get-ChildItem -LiteralPath $Old.Folder -File -ErrorAction SilentlyContinue)) {
         if ($f.FullName -eq $Old.Path -or $kinds -notcontains $f.Extension.ToLowerInvariant()) { continue }
-        if (-not $f.Name.StartsWith($v.Before, [StringComparison]::OrdinalIgnoreCase) -or $f.Name.IndexOf($v.Old) -lt 0) { continue }
-        $inside = @()
-        if ($f.Extension -ieq '.zip') {
-            # Only the names inside are looked at (never what the files say).
-            try {
-                $z = [IO.Compression.ZipFile]::OpenRead($f.FullName)
-                try { $inside = @($z.Entries | Where-Object { $_.Name.IndexOf($v.Old) -ge 0 } | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
-            } catch { Write-AppLog "Couldn't look inside $($f.Name): $($_.Exception.Message)" }
-        }
-        $out += [pscustomobject]@{ Path = $f.FullName; Name = $f.Name; NewName = $f.Name.Replace($v.Old, $v.New); Inside = $inside; OldVer = $v.Old; NewVer = $v.New }
+        $hasVer = $oldVer -and $f.Name.IndexOf($oldVer) -ge 0
+        $sure = $hasVer -and $before -and $f.Name.StartsWith($before, [StringComparison]::OrdinalIgnoreCase)
+        $maybe = $hasVer -or ($word -and $f.Name.StartsWith($word, [StringComparison]::OrdinalIgnoreCase))
+        if (-not ($sure -or $maybe)) { continue }
+        $c = New-Companion $f.FullName $oldVer $newVer
+        $c.Use = $sure
+        $out.Add($c)
     }
-    return $out
+    return , $out
+}
+
+function New-Companion([string]$Path, [string]$OldVer, [string]$NewVer) {
+    <# A row for the box: the new name has the new version in place of the old one (or is the same, for you to change). #>
+    $c = New-Object IvcCore.Companion
+    $c.Path = $Path; $c.OldVer = $OldVer; $c.NewVer = $NewVer
+    $name = [IO.Path]::GetFileName($Path)
+    $c.NewName = if ($OldVer -and $name.IndexOf($OldVer) -ge 0) { $name.Replace($OldVer, $NewVer) } else { $name }
+    $inside = @()
+    if ([IO.Path]::GetExtension($Path) -ieq '.zip') {
+        # Only the names inside are looked at (never what the files say).
+        try {
+            $z = [IO.Compression.ZipFile]::OpenRead($Path)
+            try { $inside = @($z.Entries | Where-Object { $_.Name -and (Test-InsideRename $_.Name $name $OldVer) } | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+        } catch { Write-AppLog "Couldn't look inside $($name): $($_.Exception.Message)" }
+    }
+    $c.Inside = [string[]]$inside
+    return $c
+}
+
+function Test-InsideRename([string]$Entry, [string]$ZipName, [string]$OldVer) {
+    <# A file inside a zip is renamed when it's named like the zip ("X Code (Official).txt" in "X Code (Official).zip")
+       or has the old version in its name. #>
+    return ([IO.Path]::GetFileNameWithoutExtension($Entry) -ieq [IO.Path]::GetFileNameWithoutExtension($ZipName)) -or ($OldVer -and $Entry.IndexOf($OldVer) -ge 0)
+}
+
+function Get-InsideName([string]$Entry, $C) {
+    <# Named like the zip's new name when it was named like the zip; otherwise the old version swapped for the new. #>
+    if ([IO.Path]::GetFileNameWithoutExtension($Entry) -ieq [IO.Path]::GetFileNameWithoutExtension($C.Name)) {
+        return [IO.Path]::GetFileNameWithoutExtension($C.NewName) + [IO.Path]::GetExtension($Entry)
+    }
+    return $Entry.Replace($C.OldVer, $C.NewVer)
 }
 
 function Rename-Companions($Companions) {
-    <# Renames each file (and, in a zip, the files inside whose names have the version), keeping what they hold. #>
-    foreach ($c in @($Companions)) {
+    <# Renames each ticked file (and, in a zip, the files inside named like it or with the version), keeping what they hold. #>
+    foreach ($c in @($Companions | Where-Object { $_.Use -and $_.NewName.Trim() })) {
         try {
             if ($c.Inside.Count) {
                 $z = [IO.Compression.ZipFile]::Open($c.Path, 'Update')
                 try {
-                    foreach ($e in @($z.Entries | Where-Object { $_.Name.IndexOf($c.OldVer) -ge 0 })) {
-                        $n = $z.CreateEntry($e.FullName.Substring(0, $e.FullName.Length - $e.Name.Length) + $e.Name.Replace($c.OldVer, $c.NewVer))
+                    foreach ($e in @($z.Entries | Where-Object { $_.Name -and (Test-InsideRename $_.Name $c.Name $c.OldVer) })) {
+                        $n = $z.CreateEntry($e.FullName.Substring(0, $e.FullName.Length - $e.Name.Length) + (Get-InsideName $e.Name $c))
                         $n.LastWriteTime = $e.LastWriteTime
                         $src = $e.Open(); $dst = $n.Open()
                         try { $src.CopyTo($dst) } finally { $src.Dispose(); $dst.Dispose() }
