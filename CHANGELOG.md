@@ -14,5 +14,5 @@ First release.
 - Check now: each program looked up on winget, four at a time, with progress and Stop; answers remembered.
 - Out of date, up to date and not found marked; show one kind; find.
 - Change match (search winget yourself) or mark Not on winget; remembered per program.
-- Download newest into the same folder, then optionally recycle the old installer; Homepage.
+- Download newest into the same folder, named like the old installer with the new version, then optionally recycle the old one; Homepage.
 - Remembers the window's size and place; light and dark looks, Help and an About box.

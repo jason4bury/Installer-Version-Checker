@@ -17,7 +17,7 @@ Installer Version Checker is a PowerShell/WPF tool for the installers you keep f
 - **Check now** looks every program up on winget, four at a time, with a progress bar and Stop. Answers are remembered, so the list shows at once next time.
 - **Out of date** (amber), **up to date** (green) or **not found**; show just one kind, or find by name.
 - **Change match...** searches winget yourself and picks the right program (remembered), or marks it *Not on winget*.
-- **Download newest** saves the newest installer from winget into the same folder, then offers to send the old one to the Recycle Bin. **Homepage** opens the program's website.
+- **Download newest** saves the newest installer from winget into the same folder, named like your old one with the new version in it (`Notepad++ 8.5.0 Installer x64.exe` becomes `Notepad++ 8.9.9.1 Installer x64.exe`), then offers to send the old one to the Recycle Bin. **Homepage** opens the program's website.
 - Light and dark looks, Help and an About box.
 
 ## 🖼️ Screenshots

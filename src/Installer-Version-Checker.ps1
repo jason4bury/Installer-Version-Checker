@@ -566,7 +566,7 @@ Check now looks every installer up on winget (a few at a time; a bar shows how f
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
 DOWNLOADING
-Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). Afterwards you can send the old installer to the Recycle Bin. Homepage opens the program's website.
+Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named the old one, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"). Afterwards you can send the old installer to the Recycle Bin. Homepage opens the program's website.
 
 SHOWING
 Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
@@ -1097,8 +1097,21 @@ function Update-Download {
     }
     Write-AppLog "Downloaded $($got.Name -join ', ') for $($j.Item.WingetId)"
     $old = $j.Item
-    if (Show-AppMessage "Downloaded:`n$($got.Name -join "`n")`n`nSend the old installer ($($old.FileName)) to the Recycle Bin?" 'Download newest' 'Recycle the old one' 'Keep both') {
-        try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
+    $newName = Get-NewName $old $got[0] $j.Item.Newest
+    $recycled = $false
+    if (Show-AppMessage "Downloaded the newest $($old.WingetName) ($($j.Item.Newest)). It's named like your old one:`n$newName`n`nSend the old installer ($($old.FileName)) to the Recycle Bin?" 'Download newest' 'Recycle the old one' 'Keep both') {
+        try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin'); $recycled = $true } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
+    }
+    # Named the way you name them: the old name with the new version in it.
+    $target = Join-Path $j.Dir $newName
+    if ((Test-Path -LiteralPath $target) -and $target -ne $got[0].FullName) {
+        $stem = [IO.Path]::GetFileNameWithoutExtension($newName); $ext = [IO.Path]::GetExtension($newName); $n = 2
+        while (Test-Path -LiteralPath (Join-Path $j.Dir "$stem ($n)$ext")) { $n++ }
+        $target = Join-Path $j.Dir "$stem ($n)$ext"
+    }
+    if ($target -ne $got[0].FullName) {
+        try { Move-Item -LiteralPath $got[0].FullName -Destination $target -ErrorAction Stop; Write-AppLog "Renamed $($got[0].Name) to $(Split-Path -Leaf $target)"; $got = @(Get-Item -LiteralPath $target) + @($got | Select-Object -Skip 1) }
+        catch { Write-AppLog "Couldn't rename $($got[0].Name): $($_.Exception.Message)" }
     }
     # The new file's version comes from winget, so it's matched straight away (once the folders are read again).
     $script:AfterDownload = @{ Got = @($got | ForEach-Object { $_.FullName }); OldKey = (Get-Key $old.Product); Name = $got[0].Name }
@@ -1113,6 +1126,23 @@ function Update-Download {
         Show-Items
         Set-Status "Downloaded $($a.Name)." 'Good'
     }
+}
+
+function Get-NewName([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Version) {
+    <# The old installer's name with the new version in place of the old one ("Notepad++ 8.5.0 Installer x64.exe" ->
+       "Notepad++ 8.9.9.1 Installer x64.exe"), keeping the new file's own extension (it may be .msi now). When the old
+       name had no version in it, the old name with the new version added at the end. #>
+    $oldBase = [IO.Path]::GetFileNameWithoutExtension($Old.FileName)
+    $ext = $New.Extension
+    if ($Old.VersionFrom -eq 'its name' -and $Old.Version) {
+        $m = [regex]::Match($oldBase, '(?i)(?<![\d.])v?(\d+(?:[._]\d+){1,3})(?![\d])')
+        if ($m.Success) {
+            $sep = if ($m.Groups[1].Value.Contains('_')) { '_' } else { '.' }
+            $v = $Version.Replace('.', $sep)
+            return $oldBase.Substring(0, $m.Groups[1].Index) + $v + $oldBase.Substring($m.Groups[1].Index + $m.Groups[1].Length) + $ext
+        }
+    }
+    return "$oldBase $Version$ext"
 }
 
 function Open-Homepage {
