@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Installer Version Checker v<version>".
 $script:AppName     = 'Installer Version Checker'
-$script:AppVersion  = '1.00'
+$script:AppVersion  = '1.01'
 $script:Description = 'PowerShell/WPF tool for checking saved installers against winget'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Installer-Version-Checker'
@@ -566,7 +566,7 @@ Check now looks every installer up on winget (a few at a time; a bar shows how f
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
 DOWNLOADING
-Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it, and choose whether the old installer goes to the Recycle Bin.
+Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it (As winget named it swaps to winget's own name, and Back to my naming swaps back), and choose whether the old installer goes to the Recycle Bin.
 Files kept beside the installer (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) can be given the new version too, and so can the file inside a zip that's named like the zip or has the version in its name; only names change, never what's in them. The box lists them: the ones with the same program and version in their names are ticked; others that look like they belong (the same first word, or the version) are listed unticked. Tick or untick any, change any new name, and Add a file... adds one it missed. Homepage opens the program's website.
 
 SHOWING
@@ -1212,7 +1212,13 @@ STYLES
         }
         $noComp.Visibility = if ($Companions.Count) { 'Collapsed' } else { 'Visible' }
     })
-    $w.FindName('SReset').Add_Click({ $box.Text = $New.Name })
+    # One button that swaps between winget's name and your way of naming it (so the swap can be undone).
+    $script:SaveAsLike = $Suggested
+    $w.FindName('SReset').Add_Click({
+        $b = $w.FindName('SReset')
+        if ($b.Content -eq 'As winget named it') { $script:SaveAsLike = $box.Text; $box.Text = $New.Name; $b.Content = 'Back to my naming' }
+        else { $box.Text = $script:SaveAsLike; $b.Content = 'As winget named it' }
+    })
     $script:SaveAsAnswer = [pscustomobject]@{ Name = $Suggested; Recycle = $false; Companions = $false }
     $w.FindName('SOk').Add_Click({
         $n = $box.Text.Trim()

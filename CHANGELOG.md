@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.01] - 2026-12-01
+### Changed
+- After a download, As winget named it can be undone: the button becomes Back to my naming and puts your name back.
+
 ## [1.00] - 2026-12-01
 First release.
 
