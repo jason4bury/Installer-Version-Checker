@@ -566,7 +566,7 @@ Check now looks every installer up on winget (a few at a time; a bar shows how f
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
 DOWNLOADING
-Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named the old one, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"). Afterwards you can send the old installer to the Recycle Bin. Homepage opens the program's website.
+Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it, and choose whether the old installer goes to the Recycle Bin. Homepage opens the program's website.
 
 SHOWING
 Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
@@ -1097,11 +1097,12 @@ function Update-Download {
     }
     Write-AppLog "Downloaded $($got.Name -join ', ') for $($j.Item.WingetId)"
     $old = $j.Item
-    $newName = Get-NewName $old $got[0] $j.Item.Newest
-    if (Show-AppMessage "Downloaded the newest $($old.WingetName) ($($j.Item.Newest)). It's named like your old one:`n$newName`n`nSend the old installer ($($old.FileName)) to the Recycle Bin?" 'Download newest' 'Recycle the old one' 'Keep both') {
+    $answer = Show-SaveAs $old $got[0] (Get-NewName $old $got[0] $j.Item.Newest) $j.Item.Newest
+    $newName = $answer.Name
+    if ($answer.Recycle) {
         try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Write-AppLog "Couldn't recycle $($old.Path): $($_.Exception.Message)" }
     }
-    # Named the way you name them: the old name with the new version in it.
+    # Named the way you name them: the old name with the new version in it (or as you changed it).
     $target = Join-Path $j.Dir $newName
     if ((Test-Path -LiteralPath $target) -and $target -ne $got[0].FullName) {
         $stem = [IO.Path]::GetFileNameWithoutExtension($newName); $ext = [IO.Path]::GetExtension($newName); $n = 2
@@ -1125,6 +1126,54 @@ function Update-Download {
         Show-Items
         Set-Status "Downloaded $($a.Name)." 'Good'
     }
+}
+
+function Show-SaveAs([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Suggested, [string]$Version) {
+    <# After a download: the new installer's name (worked out from the old one, and yours to change) and whether
+       the old one goes to the Recycle Bin. #>
+    $x = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        SizeToContent="Height" Width="600" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14" Background="{Card}" Foreground="{Ink}">
+  <Window.Resources>
+STYLES
+  </Window.Resources>
+  <StackPanel Margin="22,18,22,16">
+    <TextBlock x:Name="SHead" Style="{StaticResource Head}" FontSize="17" TextWrapping="Wrap"/>
+    <TextBlock Text="Your old installer" Style="{StaticResource Label}"/>
+    <TextBlock x:Name="SOld" FontFamily="Consolas" TextWrapping="Wrap"/>
+    <TextBlock Text="Save the new one as (named like the old one: change it if you like)" Style="{StaticResource Label}"/>
+    <DockPanel>
+      <Button x:Name="SReset" DockPanel.Dock="Right" Content="As winget named it" Style="{StaticResource Small}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+      <TextBox x:Name="SName" Height="34" FontFamily="Consolas"/>
+    </DockPanel>
+    <TextBlock x:Name="SErr" Foreground="{Bad}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+    <CheckBox x:Name="SRecycle" Content="Send the old installer to the Recycle Bin" IsChecked="True" Margin="0,12,0,0"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button x:Name="SOk" Content="Save" Style="{StaticResource Accent}" MinWidth="96" IsDefault="True" Margin="0"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
+"@.Replace('STYLES', $script:Styles)
+    $w = New-XamlWindow $x $script:Window
+    $w.Title = 'Download newest'
+    $w.FindName('SHead').Text = "Downloaded $($Old.WingetName) $Version"
+    $w.FindName('SOld').Text = $Old.FileName
+    $box = $w.FindName('SName'); $err = $w.FindName('SErr'); $rec = $w.FindName('SRecycle')
+    $box.Text = $Suggested
+    $w.FindName('SReset').Add_Click({ $box.Text = $New.Name })
+    $script:SaveAsAnswer = [pscustomobject]@{ Name = $Suggested; Recycle = $false }
+    $w.FindName('SOk').Add_Click({
+        $n = $box.Text.Trim()
+        if (-not $n) { $err.Text = 'Type a name.'; return }
+        if ($n.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { $err.Text = 'A file name can''t have \ / : * ? " < > | in it.'; return }
+        if ([IO.Path]::GetExtension($n) -ne $New.Extension) { $n += $New.Extension }
+        $script:SaveAsAnswer = [pscustomobject]@{ Name = $n; Recycle = [bool]$rec.IsChecked }
+        $w.Close()
+    })
+    $w.Add_ContentRendered({ $box.Focus() | Out-Null; $box.Select(0, [IO.Path]::GetFileNameWithoutExtension($box.Text).Length) })
+    [void]$w.ShowDialog()
+    return $script:SaveAsAnswer
 }
 
 function Get-NewName([IvcCore.Installer]$Old, [IO.FileInfo]$New, [string]$Version) {
