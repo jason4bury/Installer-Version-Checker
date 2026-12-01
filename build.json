@@ -1,0 +1,21 @@
+{
+  "AppName": "Installer Version Checker",
+  "EntryScript": "src\\Installer-Version-Checker.ps1",
+  "Icon": "assets\\Installer-Version-Checker.ico",
+  "Side": "Home",
+  "Description": "PowerShell/WPF tool for checking saved installers against winget",
+  "RequireAdmin": false,
+  "Release": {
+    "Files": {
+      "Installer-Version-Checker.ps1": "src\\Installer-Version-Checker.ps1",
+      "New-InstallerVersionCheckerShortcut.ps1": "src\\New-InstallerVersionCheckerShortcut.ps1",
+      "Installer Version Checker.cmd": "release\\Installer Version Checker.cmd",
+      "assets\\Installer-Version-Checker.ico": "assets\\Installer-Version-Checker.ico",
+      "assets\\Installer-Version-Checker.png": "assets\\Installer-Version-Checker.png",
+      "README.md": "README.md",
+      "CHANGELOG.md": "CHANGELOG.md",
+      "LICENSE": "LICENSE"
+    },
+    "Shortcut": "New-InstallerVersionCheckerShortcut.ps1"
+  }
+}

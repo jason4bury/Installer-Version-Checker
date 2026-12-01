@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with versions numbered
+`<major>.<minor>` and a two-digit minor (v1.00, v1.01 ... v1.10) to match the release folder names.
+
+## [Unreleased]
+
+## [1.00] - 2026-12-01
+First release.
+
+### Added
+- Folders of installers (.exe, .msi, .msix), added and removed; program and version from the file name or details.
+- Check now: each program looked up on winget, four at a time, with progress and Stop; answers remembered.
+- Out of date, up to date and not found marked; show one kind; find.
+- Change match (search winget yourself) or mark Not on winget; remembered per program.
+- Download newest into the same folder, then optionally recycle the old installer; Homepage.
+- Remembers the window's size and place; light and dark looks, Help and an About box.
