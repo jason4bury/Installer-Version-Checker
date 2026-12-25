@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Installer Version Checker v<version>".
 $script:AppName     = 'Installer Version Checker'
-$script:AppVersion  = '1.04'
+$script:AppVersion  = '1.05'
 $script:Description = 'PowerShell/WPF tool for checking saved installers against winget'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Installer-Version-Checker'
@@ -715,7 +715,7 @@ CHECKING
 Check now looks every installer up on winget (a few at a time; a bar shows how far it has got, and Stop ends it). The answers are remembered, so the list shows straight away next time with when it was checked. Check this one (on the right) checks just the picked installer, and Show in folder shows it in File Explorer.
 - Out of date (amber): winget has a newer version, shown beside it.
 - Up to date (green): yours is the newest, or newer than winget's.
-- Not found on winget (grey): winget hasn't a program with that name. Change match... lets you search winget yourself and pick the right one, or mark it Not on winget so it isn't looked up again.
+- Not found on winget (grey): winget hasn't a program with that name. Change match... lets you search winget yourself and pick the right one, or mark it Not on winget so it isn't looked up again. Pick the right program in that list and press Use this one to keep it.
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
 DOWNLOADING

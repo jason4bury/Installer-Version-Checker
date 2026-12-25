@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.05] - 2026-12-25
+
+### Changed
+- **Help** now names every button: Use this one in Change match.
+
 ## [1.04] - 2026-12-13
 
 ### Changed
