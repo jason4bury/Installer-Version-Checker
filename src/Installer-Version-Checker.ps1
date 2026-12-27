@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 # The version lives here and in CHANGELOG.md; Build.cmd stops if they disagree.
 # Two-digit minor: 1.00, 1.01 ... 1.10. The release folder is "Installer Version Checker v<version>".
 $script:AppName     = 'Installer Version Checker'
-$script:AppVersion  = '1.06'
+$script:AppVersion  = '1.07'
 $script:Description = 'PowerShell/WPF tool for checking saved installers against winget'
 $script:Copyright   = 'Copyright (c) 2026 Jason Rhodes'
 $script:RepoUrl     = 'https://github.com/jason4bury/Installer-Version-Checker'
@@ -701,57 +701,118 @@ function Show-About {
 #  Help
 # ---------------------------------------------------------------------------
 $script:HelpText = @'
-WHAT IT DOES
+=== Getting started
+## What it does
 Installer Version Checker looks at the installers you keep (for setting up a PC again, say) and tells you which are out of date. It works out each one's program and version, looks the program up on winget (Windows' own list of programs and their newest versions), and can download the newest installer into the same folder for you.
-
-FOLDERS
-Add folder... adds a folder of installers (folders inside it are looked through too); Remove folder takes it off the list (the files aren't touched). Reading a big folder or a NAS can take a while: a panel shows how many installers it has found so far, and Stop ends it. Found: .exe, .msi and .msix files. Look again reads the folders again after you've added or removed installers.
-
-PROGRAM AND VERSION
+## Folders
+- Add folder... adds a folder of installers (folders inside it are looked through too); Remove folder takes it off the list (the files aren't touched).
+- Reading a big folder or a NAS can take a while: a panel shows how many installers it has found so far, and Stop ends it.
+- Found: .exe, .msi and .msix files.
+- Look again reads the folders again after you've added or removed installers.
+## Program and version
 The version comes from the installer's name (such as "Notepad++ 8.5.0 Installer.exe" or "Git-2.40.0-64-bit.exe") or, when the name hasn't one, from the file's own details. The program's name comes from the file's details or its name.
 If the version can't be found, the installer is marked "No version in its name": rename the file to include it (such as 7-Zip 23.01.exe) and press Check now.
+## Showing
+Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
 
-CHECKING
+=== Checking
+## Check now
 Check now looks every installer up on winget (a few at a time; a bar shows how far it has got, and Stop ends it). The answers are remembered, so the list shows straight away next time with when it was checked. Check this one (on the right) checks just the picked installer, and Show in folder shows it in File Explorer.
 - Out of date (amber): winget has a newer version, shown beside it.
 - Up to date (green): yours is the newest, or newer than winget's.
 - Not found on winget (grey): winget hasn't a program with that name. Change match... lets you search winget yourself and pick the right one, or mark it Not on winget so it isn't looked up again. Pick the right program in that list and press Use this one to keep it.
+## The right match
 The first match for each program is a best guess from its name; check the winget name shown on the right, and change it if it's wrong. Your choice is remembered for that program.
 
-DOWNLOADING
-Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept. Before it's saved you can check the name and change it (As winget named it swaps to winget's own name, and Back to my naming swaps back), and choose whether the old installer goes to the Recycle Bin.
-Files kept beside the installer (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) can be given the new version too, and so can the file inside a zip that's named like the zip or has the version in its name; only names change, never what's in them. The box lists them: the ones with the same program and version in their names are ticked; others that look like they belong (the same first word, or the version) are listed unticked. Tick or untick any, change any new name, and Add a file... adds one it missed. Homepage opens the program's website.
+=== Downloading
+## Download newest
+Download newest asks winget for the newest installer and saves it in the same folder as the old one (it can take a minute; the bar shows it's working). It's named the way you named that installer, with the new version in place of the old ("Notepad++ 8.5.0 Installer x64.exe" becomes "Notepad++ 8.9.9.1 Installer x64.exe"; "Git-2.40.0-64-bit.exe" becomes "Git-2.56.1-64-bit.exe"). Each one follows its own old name, so different naming styles are all kept.
+Before it's saved you can check the name and change it (As winget named it swaps to winget's own name, and Back to my naming swaps back), and choose whether the old installer goes to the Recycle Bin.
+## Files kept beside it
+Files kept beside the installer (a licence code in "Beyond Compare 5.2.4.32425 Code (Official).zip", say) can be given the new version too, and so can the file inside a zip that's named like the zip or has the version in its name; only names change, never what's in them.
+- The box lists them: the ones with the same program and version in their names are ticked; others that look like they belong (the same first word, or the version) are listed unticked.
+- Tick or untick any, change any new name, and Add a file... adds one it missed.
+- Homepage opens the program's website.
 
-SHOWING
-Show picks All, Out of date, Up to date or Not found. Find shows only the installers with all the words you type.
-
-LOOK
+=== More
+## Look
 The Look button switches between Light, Dark and the same as Windows, from the next start.
 '@
 
 function Show-Help {
+    <# Help, one page per topic (buttons along the top). -Topic opens a page, such as More. #>
+    param([string]$Topic = 'Getting started', $Owner = $script:Window)
     $x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="680" Height="620" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        FontFamily="Segoe UI" FontSize="13.5" Background="{Card}" Foreground="{Ink}">
+        Width="1100" Height="880" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="14.5" Background="{Card}" Foreground="{Ink}">
   <Window.Resources>
 STYLES
   </Window.Resources>
-  <DockPanel Margin="22,18,22,16">
+  <DockPanel Margin="24,18,24,16">
+    <WrapPanel x:Name="HelpTabs" DockPanel.Dock="Top" Margin="0,0,0,14"/>
     <Button x:Name="HelpClose" DockPanel.Dock="Bottom" Content="Close" HorizontalAlignment="Right" MinWidth="80" Margin="0,14,0,0" IsCancel="True" IsDefault="True"/>
-    <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock x:Name="HelpText" TextWrapping="Wrap" LineHeight="21" Margin="0,0,10,0"/></ScrollViewer>
+    <Border BorderBrush="{Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+      <ScrollViewer x:Name="HelpScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="HelpHost" Margin="0,0,14,0" MaxWidth="880" HorizontalAlignment="Left"/></ScrollViewer>
+    </Border>
   </DockPanel>
 </Window>
 '@.Replace('STYLES', $script:Styles)
-    $w = New-XamlWindow $x $script:Window
+    $w = New-XamlWindow $x $Owner
     $w.Title = "$script:AppName Help"
-    $tb = $w.FindName('HelpText')
+    $pages = [ordered]@{}
+    $name = ''
     foreach ($line in ($script:HelpText -split "`r?`n")) {
-        if ($tb.Inlines.Count) { $tb.Inlines.Add((New-Object Windows.Documents.LineBreak)) }
-        $run = New-Object Windows.Documents.Run $line
-        if ($line -cmatch '^[0-9. ]*[A-Z][A-Z ]+$') { $run.FontWeight = 'SemiBold'; $run.Foreground = Get-Brush 'Accent' }
-        $tb.Inlines.Add($run)
+        if ($line -match '^=== (.+)$') { $name = $Matches[1]; $pages[$name] = New-Object System.Collections.Generic.List[string]; continue }
+        if ($name) { $pages[$name].Add($line) }
     }
+    $state = @{ Window = $w; Pages = $pages; Host = $w.FindName('HelpHost'); Scroll = $w.FindName('HelpScroll'); Tabs = $w.FindName('HelpTabs'); Buttons = @{} }
+    $state.Show = {
+        param($st, [string]$Page)
+        $hostPanel = $st.Host
+        $hostPanel.Children.Clear()
+        foreach ($k in $st.Buttons.Keys) {
+            $b = $st.Buttons[$k]
+            if ($k -eq $Page) { $b.Style = $st.Window.FindResource('Accent') } else { $b.ClearValue([Windows.FrameworkElement]::StyleProperty) }
+        }
+        $title = New-Object Windows.Controls.TextBlock
+        $title.Text = $Page; $title.FontSize = 22; $title.FontWeight = 'SemiBold'; $title.Margin = '0,0,0,4'
+        [void]$hostPanel.Children.Add($title)
+        foreach ($line in $st.Pages[$Page]) {
+            if (-not $line.Trim()) { continue }
+            $tb = New-Object Windows.Controls.TextBlock
+            $tb.TextWrapping = 'Wrap'; $tb.LineHeight = 22
+            if ($line -match '^## (.+)$') {
+                $tb.Text = $Matches[1]; $tb.FontWeight = 'SemiBold'; $tb.FontSize = 16; $tb.Foreground = Get-Brush 'Accent'; $tb.Margin = '0,16,0,6'
+                [void]$hostPanel.Children.Add($tb); continue
+            }
+            $mark = ''
+            if ($line -match '^(\d+)\. (.+)$') { $mark = "$($Matches[1])."; $line = $Matches[2] }
+            elseif ($line -match '^- (.+)$') { $mark = [string][char]0x2022; $line = $Matches[1] }
+            if ($mark) {
+                $row = New-Object Windows.Controls.DockPanel
+                $row.Margin = '6,2,0,4'
+                $m = New-Object Windows.Controls.TextBlock
+                $m.Text = $mark; $m.Width = 26; $m.Foreground = Get-Brush 'Accent'; $m.FontWeight = 'SemiBold'; $m.LineHeight = 22
+                [Windows.Controls.DockPanel]::SetDock($m, 'Left')
+                $tb.Text = $line
+                [void]$row.Children.Add($m); [void]$row.Children.Add($tb)
+                [void]$hostPanel.Children.Add($row); continue
+            }
+            $tb.Text = $line; $tb.Margin = '0,0,0,6'
+            [void]$hostPanel.Children.Add($tb)
+        }
+        $st.Scroll.ScrollToTop()
+    }
+    foreach ($p in $pages.Keys) {
+        $b = New-Object Windows.Controls.Button
+        $b.Content = $p; $b.Margin = '0,0,8,8'; $b.MinWidth = 90; $b.Tag = @{ St = $state; Page = $p }
+        $b.Add_Click({ & $this.Tag.St.Show $this.Tag.St $this.Tag.Page })
+        $state.Buttons[$p] = $b
+        [void]$state.Tabs.Children.Add($b)
+    }
+    if (-not $pages.Contains($Topic)) { $Topic = @($pages.Keys)[0] }
+    & $state.Show $state $Topic
     $w.FindName('HelpClose').Add_Click({ [Windows.Window]::GetWindow($this).Close() })
     [void]$w.ShowDialog()
 }
